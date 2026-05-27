@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Page Title</title>
+</head>
+<style>
+/* ── Hide native Salesforce button on ALL screen sizes ── */
+#embeddedMessagingConversationButton,
+.embeddedMessagingConversationButtonWrapper {
+    display: none !important;
+    pointer-events: none !important;
+}
+
+#embeddedMessagingFrame.isMinimized {
+    display: none !important;
+    pointer-events: none !important;
+}
+
+/* ── Custom Chat Button: hidden by default until Salesforce is ready ── */
+#customChatBtn {
+    display: none;
+    position: fixed;
+    bottom: clamp(16px, 2vw, 28px);
+    right: clamp(16px, 2vw, 28px);
+    overflow: hidden;
+    z-index: 99999;
+    cursor: pointer;
+    align-items: center;
+    justify-content: center;
+}
+
+#customChatBtn img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+}
+
+/* Wide screen (>= 701px): rectangular button */
+@media (min-width: 701px) {
+    #customChatBtn {
+        width: 10vw;
+        height: 5vh;
+        border-radius: 8px;
+    }
+}
+
+/* Narrow screen (< 701px): circular button */
+@media (max-width: 700px) {
+    #customChatBtn {
+        width: 56px;
+        height: 56px;
+        border-radius: 50%;
+    }
+}
+</style>
+<body>
+
+<!-- ── Custom Chat Button ── -->
+<div id="customChatBtn" title="Talk to us" role="button" tabindex="0" aria-label="Open chat">
+    <img id="customChatBtnImg" src="" alt="Chat" />
+</div>
+
+<script> 
+  (function () {
+
+    // 1. Icon URLs
+    const ICON_WIDE   = 'https://nuffieldhealth-crm.my.site.com/resource/1779783750000/Agentforce_chat_icon';
+    const ICON_NARROW = 'https://nuffieldhealth-crm.my.site.com/resource/1779783983000/Agentforce_chat_icon_for_mobile';
+
+    // 2. Width check using matchMedia
+    const mqlWide = window.matchMedia('(min-width: 701px)');
+
+    function isWideScreen() {
+        return mqlWide.matches;
+    }
+
+    // 3. Set correct icon based on screen width
+    const img = document.getElementById('customChatBtnImg');
+
+    function updateIcon() {
+        img.src = isWideScreen() ? ICON_WIDE : ICON_NARROW;
+    }
+
+    // 4. Show / Hide custom button
+    function showCustomBtn() {
+        const btn = document.getElementById('customChatBtn');
+        if (btn) btn.style.display = 'flex';
+        updateIcon(); // always sync icon when button becomes visible
+    }
+
+    function hideCustomBtn() {
+        const btn = document.getElementById('customChatBtn');
+        if (btn) btn.style.display = 'none';
+    }
+
+    // 5. Button click / keyboard events
+    const chatBtn = document.getElementById('customChatBtn');
+
+    chatBtn.addEventListener('click', openEmbeddedChat);
+    chatBtn.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            openEmbeddedChat();
+        }
+    });
+
+    // 6. Update icon continuously as window is resized
+    window.addEventListener('resize', () => {
+        updateIcon();
+    });
+
+    // 7. Embedded Messaging window event listeners
+    window.addEventListener('onEmbeddedMessagingWindowMinimized', showCustomBtn);
+    window.addEventListener('onEmbeddedMessagingWindowClosed', showCustomBtn);
+    window.addEventListener('onEmbeddedMessagingWindowMaximized', hideCustomBtn);
+
+    // 8. Show custom button only when Salesforce is fully ready
+    window.addEventListener('onEmbeddedMessagingReady', showCustomBtn);
+
+    // 9. Open chat
+    function openEmbeddedChat() {
+        embeddedservice_bootstrap.utilAPI.launchChat();
+        hideCustomBtn();
+    }
+
+    // 10. CXone chat initialisation
+    function startCxoneChat(firstName, transcriptId, skillId) {
+        (function (n, u) {
+            window.CXoneDfo = n,
+                window[n] = window[n] || function () {
+                    (window[n].q = window[n].q || []).push(arguments)
+                }, window[n].u = u,
+                e = document.createElement("script"), e.type = "module", e.src = u + "?" + Math.round(Date.now() / 1e3 / 3600),
+                document.head.appendChild(e)
+        })('cxone', 'https://web-modules-de-uk1.niceincontact.com/loader/1/loader.js');
+
+        cxone('init', '1152');
+        cxone('chat', 'init', 1152, 'chat_77cdeb00-0c80-41cb-874b-0e7df1067e0c');
+        cxone('chat', 'setCustomerName', firstName);
+        cxone('chat', 'setCustomField', 'nuffskill', skillId);
+        cxone('chat', 'setCustomField', 'sfticketid', transcriptId);
+        cxone('chat', 'setCustomField', 'sftranscriptid', transcriptId);
+        cxone('chat', 'sendFirstMessageAutomatically', 'Welcome to Nuffield Support. How can I help you?');
+        cxone('chat', 'setCustomCss', '[data-selector-item="START_NEW_CHAT"] {display: none !important;};');
+        cxone('chat', 'chat', 'hideSystemMessages');
+        cxone('chat', 'hideSendTranscript');
+        cxone('chat', 'enableChatAlwaysOnline');
+        cxone('chat', 'hidePreSurvey');
+        cxone('chat', 'openChatWindow');
+        cxone('chat', 'autoStartSession');
+    }
+
+    // 11. Get skill ID based on message content
+    function getSkillId(messageText) {
+        const text = messageText.toLowerCase();
+        if (text.includes('appointment cancellation')) return '31531982';
+        if (text.includes('appointment booking')) return '29204808';
+        return '29204809';
+    }
+
+    // 12. Salesforce Embedded Messaging init
+    function initEmbeddedMessaging() {
+        let firstName = "";
+        let transcriptId = "";
+        let skillId = "";
+        try {
+            embeddedservice_bootstrap.settings.language = 'en_US';
+
+            window.addEventListener("onEmbeddedMessagingPreChatSubmitted", ({ detail }) => {
+                const { _firstName } = detail.prechatSubmitFields;
+                firstName = _firstName;
+            });
+
+            const IDLE_TIME = 5 * 60 * 1000;
+            let idleTimer = null;
+
+            window.addEventListener("onEmbeddedMessageSent", (event) => {
+                clearTimeout(idleTimer);
+                idleTimer = setTimeout(() => {
+                    embeddedservice_bootstrap.userVerificationAPI.clearSession(true);
+                }, IDLE_TIME);
+
+                const payload = JSON.parse(event.detail.conversationEntry.entryPayload);
+                const messageText = payload.abstractMessage?.staticContent?.text;
+
+                if (!transcriptId && messageText && messageText.toLowerCase().includes("your chat id")) {
+                    const match = messageText.match(/Your chat ID is\s*([A-Za-z0-9-]+)/i);
+                    if (match && match[1]) {
+                        transcriptId = match[1].trim();
+                    }
+                }
+
+                if (messageText.includes('Transferring the chat to a support executive')) {
+                    skillId = getSkillId(messageText);
+                    startCxoneChat(firstName, transcriptId, skillId);
+                    setTimeout(() => {
+                        embeddedservice_bootstrap.userVerificationAPI.clearSession(true);
+                    }, 4000);
+                }
+            });
+
+            embeddedservice_bootstrap.init(
+                '00Dw0000000lVoz',
+                'Agentforce_Customer_Support',
+                'https://nuffieldhealth-crm.my.site.com/ESWAgentforceCustomerSu1777529445343',
+                {
+                    scrt2URL: 'https://nuffieldhealth-crm.my.salesforce-scrt.com'
+                }
+            );
+        } catch (err) {
+            console.error('Error loading Embedded Messaging: ', err);
+        }
+    }
+
+    // 13. Load Salesforce bootstrap script & kick off init
+    const sfScript = document.createElement('script');
+    sfScript.type = 'text/javascript';
+    sfScript.src = 'https://nuffieldhealth-crm.my.site.com/ESWAgentforceCustomerSu1777529445343/assets/js/bootstrap.min.js';
+    sfScript.onload = initEmbeddedMessaging;
+    document.body.appendChild(sfScript);
+
+})();
+</script>
+
+</body>
+</html>
